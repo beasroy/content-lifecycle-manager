@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "6b2d22d5-bf0c-4ed7-8d7d-b96d4a83fdf9",
+  "id": "2ada6cb9-5a93-46b5-bfa5-686fc02de68a",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "approval_history": {

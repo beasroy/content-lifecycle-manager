@@ -13,6 +13,14 @@ import {
   uniqueIndex,
   type AnyMySqlColumn,
 } from "drizzle-orm/mysql-core";
+import {
+  ROLES,
+  CONTENT_TYPES,
+  CONTENT_STATUSES,
+  APPROVAL_ACTIONS,
+  MEDIA_TYPES,
+  MEDIA_STATUSES,
+} from "./constants";
 
 // -- users --------------------------------------------------------------------
 export const users = mysqlTable("users", {
@@ -20,12 +28,7 @@ export const users = mysqlTable("users", {
   name: varchar("name", { length: 120 }).notNull(),
   email: varchar("email", { length: 190 }).notNull().unique(),
   passwordHash: varchar("password_hash", { length: 255 }).notNull(),
-  role: mysqlEnum("role", [
-    "admin",
-    "creator",
-    "brand_reviewer",
-    "compliance_reviewer",
-  ]).notNull(),
+  role: mysqlEnum("role", ROLES).notNull(),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -34,19 +37,12 @@ export const content = mysqlTable(
   "content",
   {
     id: int("id").autoincrement().primaryKey(),
-    type: mysqlEnum("type", ["campaign", "ad"]).notNull(),
+    type: mysqlEnum("type", CONTENT_TYPES).notNull(),
     // self-reference: campaign => null, ad => campaign id
     parentId: int("parent_id").references((): AnyMySqlColumn => content.id),
     title: varchar("title", { length: 200 }).notNull(),
     body: text("body"),
-    status: mysqlEnum("status", [
-      "DRAFT",
-      "PENDING_BRAND_REVIEW",
-      "PENDING_COMPLIANCE_REVIEW",
-      "APPROVED",
-    ])
-      .notNull()
-      .default("DRAFT"),
+    status: mysqlEnum("status", CONTENT_STATUSES).notNull().default("DRAFT"),
     // doubles as the optimistic-concurrency token
     currentVersion: int("current_version").notNull().default(1),
     createdBy: int("created_by")
@@ -70,12 +66,10 @@ export const media = mysqlTable(
     contentId: int("content_id")
       .notNull()
       .references(() => content.id),
-    mediaType: mysqlEnum("media_type", ["image", "video"]).notNull(),
+    mediaType: mysqlEnum("media_type", MEDIA_TYPES).notNull(),
     url: varchar("url", { length: 500 }).notNull(),
     storageKey: varchar("storage_key", { length: 500 }), // SEAM
-    status: mysqlEnum("status", ["ready", "pending_upload"]) // SEAM
-      .notNull()
-      .default("ready"),
+    status: mysqlEnum("status", MEDIA_STATUSES).notNull().default("ready"),
     position: int("position").notNull().default(0),
     createdAt: timestamp("created_at").defaultNow(),
   },
@@ -93,7 +87,7 @@ export const approvalHistory = mysqlTable(
     actorId: int("actor_id")
       .notNull()
       .references(() => users.id),
-    action: mysqlEnum("action", ["submit", "approve", "reject"]).notNull(),
+    action: mysqlEnum("action", APPROVAL_ACTIONS).notNull(),
     fromState: varchar("from_state", { length: 40 }).notNull(),
     toState: varchar("to_state", { length: 40 }).notNull(),
     stage: varchar("stage", { length: 40 }), // 'brand' | 'compliance' | null for submit
@@ -132,7 +126,7 @@ export const contentVersionMedia = mysqlTable(
     versionId: int("version_id")
       .notNull()
       .references(() => contentVersions.id),
-    mediaType: mysqlEnum("media_type", ["image", "video"]).notNull(),
+    mediaType: mysqlEnum("media_type", MEDIA_TYPES).notNull(),
     url: varchar("url", { length: 500 }).notNull(),
     storageKey: varchar("storage_key", { length: 500 }), // frozen S3 key (SEAM)
     position: int("position").notNull().default(0),
