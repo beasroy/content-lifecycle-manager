@@ -1,0 +1,3 @@
+ALTER TABLE `approval_history` MODIFY COLUMN `action` enum('submit','approve','reject','reopen') NOT NULL;--> statement-breakpoint
+ALTER TABLE `content` MODIFY COLUMN `status` enum('DRAFT','PENDING_MARKETING_REVIEW','PENDING_BRAND_REVIEW','PENDING_COMPLIANCE_REVIEW','APPROVED') NOT NULL DEFAULT 'DRAFT';--> statement-breakpoint
+ALTER TABLE `users` MODIFY COLUMN `role` enum('admin','creator','marketing_reviewer','brand_reviewer','compliance_reviewer') NOT NULL;

@@ -11,6 +11,8 @@ const SEED_AGENCY_NAME = "Default Agency";
 const SEED_USERS: Array<{ name: string; email: string; role: Role }> = [
   { name: "Admin", email: "admin@x.com", role: "admin" },
   { name: "Creator", email: "creator@x.com", role: "creator" },
+  // reviews individual ads (one step) before the campaign package moves on
+  { name: "Marketing Reviewer", email: "marketing@x.com", role: "marketing_reviewer" },
   { name: "Brand Reviewer", email: "brand@x.com", role: "brand_reviewer" },
   { name: "Compliance Reviewer", email: "compliance@x.com", role: "compliance_reviewer" },
 ];

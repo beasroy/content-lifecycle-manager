@@ -4,6 +4,7 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { env } from "./config/env";
 import routes from "./routes";
+import { AppError } from "./utils/errors";
 
 export const app = express();
 
@@ -28,8 +29,14 @@ app.use((_req: Request, res: Response) => {
 });
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  // Domain errors carry their own contract status (SPEC.md §4.3) and a message
+  // that's safe to return. Anything else is unexpected — log it, return a
+  // generic 500 so no stack trace or internal detail reaches the client.
+  if (err instanceof AppError) {
+    return res.status(err.status).json({ error: err.message });
+  }
   console.error(err);
-  res.status(500).json({ error: "Internal server error" });
+  return res.status(500).json({ error: "Internal server error" });
 });
 
 export default app;
