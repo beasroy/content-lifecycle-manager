@@ -8,9 +8,19 @@ import {
   updateUserRoleSchema,
   updateUserAgencySchema,
 } from "../validators/auth.validators";
+import { paginationSchema } from "../validators/pagination.validators";
+import { listUsersQuerySchema } from "../validators/auth.validators";
+import { BadRequestError } from "../utils/errors";
 
-export async function listUsersHandler(_req: Request, res: Response) {
-  const list = await authService.listUsers();
+export async function listUsersHandler(req: Request, res: Response) {
+  const parsed = paginationSchema.and(listUsersQuerySchema).safeParse(req.query);
+  if (!parsed.success) {
+    throw new BadRequestError(
+      "page and limit must be positive integers (limit max 100); role must be a valid role"
+    );
+  }
+
+  const list = await authService.listUsers(parsed.data);
   return res.status(200).json(list);
 }
 

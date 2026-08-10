@@ -1,9 +1,18 @@
 import type { Request, Response } from "express";
 import * as agenciesService from "../services/agencies.service";
 import { createAgencySchema } from "../validators/agency.validators";
+import { paginationSchema } from "../validators/pagination.validators";
+import { BadRequestError } from "../utils/errors";
 
-export async function listAgenciesHandler(_req: Request, res: Response) {
-  const list = await agenciesService.listAgencies();
+export async function listAgenciesHandler(req: Request, res: Response) {
+  const parsed = paginationSchema.safeParse(req.query);
+  if (!parsed.success) {
+    throw new BadRequestError(
+      "page and limit must be positive integers (limit max 100)"
+    );
+  }
+
+  const list = await agenciesService.listAgencies(parsed.data);
   return res.status(200).json(list);
 }
 

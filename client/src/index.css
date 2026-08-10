@@ -1,0 +1,203 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Declaring them in @theme (rather than plain :root) is what
+ * makes Tailwind generate matching utilities — `bg-paper`, `text-ink-soft`,
+ * `border-line`, `font-display` and so on all come from the names below.
+ */
+@theme {
+  --color-ink: #10231c;
+  --color-ink-soft: #2a4338;
+  --color-mist: #e8f0eb;
+  --color-paper: #f4f8f5;
+  --color-line: rgba(16, 35, 28, 0.12);
+  --color-accent: #c45c26;
+  --color-accent-deep: #9a4315;
+  --color-teal: #1f6f5b;
+  --color-danger: #b42318;
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "Manrope", system-ui, sans-serif;
+
+  --shadow-panel: 0 8px 28px rgba(16, 35, 28, 0.06);
+  --shadow-lift: 0 18px 50px rgba(16, 35, 28, 0.12);
+}
+
+@layer base {
+  html {
+    min-height: 100%;
+  }
+
+  body {
+    @apply min-h-full bg-paper font-body text-ink antialiased;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  #root {
+    min-height: 100%;
+  }
+
+  a {
+    @apply text-teal underline-offset-[3px] hover:text-accent-deep;
+    text-decoration-thickness: 1px;
+  }
+
+  button,
+  input,
+  select {
+    font: inherit;
+  }
+
+  /* Consistent keyboard focus everywhere, since we're not using a UI kit. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-teal;
+  }
+}
+
+@layer components {
+  /*
+   * Only genuinely repeated, multi-part patterns live here. Everything
+   * one-off stays as utilities on the element, which keeps the markup honest
+   * about what it actually looks like.
+   */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-transparent
+           px-4 py-2 text-sm font-semibold transition
+           disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-primary {
+    @apply bg-ink text-white hover:bg-teal;
+  }
+
+  .btn-ghost {
+    @apply border-line bg-white/70 text-ink hover:bg-white;
+  }
+
+  .field-input {
+    @apply w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm text-ink
+           placeholder:text-ink-soft/55 focus:border-teal focus:outline-none focus:ring-2
+           focus:ring-teal/20;
+  }
+
+  .panel {
+    @apply rounded-3xl border border-line bg-white/90 p-5 shadow-[var(--shadow-panel)];
+  }
+}
+
+/* Landing + auth motion / atmosphere (kept out of Tailwind utilities) */
+@keyframes riseIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes menuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes orbDrift {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(-3%, 4%) scale(1.06);
+  }
+}
+
+@keyframes panelFade {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.landing-rise {
+  animation: riseIn 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.landing-rise--2 {
+  animation-delay: 0.1s;
+}
+
+.landing-rise--3 {
+  animation-delay: 0.18s;
+}
+
+.landing-rise--4 {
+  animation-delay: 0.28s;
+}
+
+.landing-rise--5 {
+  animation-delay: 0.4s;
+}
+
+.landing-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 20%, transparent 75%);
+}
+
+.landing-orb {
+  animation: orbDrift 14s ease-in-out infinite;
+}
+
+.landing-orb--b {
+  animation-duration: 18s;
+  animation-direction: reverse;
+}
+
+.auth-panel__grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.35;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.12) 0.5px, transparent 0.5px);
+  background-size: 3px 3px;
+  pointer-events: none;
+}
+
+.auth-panel__orb {
+  position: absolute;
+  width: 22rem;
+  height: 22rem;
+  right: -4rem;
+  top: 18%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  filter: blur(40px);
+  animation: orbDrift 16s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.auth-panel__title,
+.auth-panel__body {
+  animation: panelFade 0.45s ease both;
+}
+
+.auth-panel__beat {
+  animation: panelFade 0.5s ease both;
+}
+
+.auth-form-enter {
+  animation: panelFade 0.35s ease both;
+}

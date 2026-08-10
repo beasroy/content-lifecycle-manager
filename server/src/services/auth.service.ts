@@ -1,10 +1,11 @@
-import { eq, type InferSelectModel } from "drizzle-orm";
+import { and, asc, eq, like, or, sql, type InferSelectModel } from "drizzle-orm";
 import { db } from "../db/client";
-import { users } from "../db/schema";
+import { agencies, users } from "../db/schema";
 import { hashPassword, verifyPassword } from "../utils/password";
 import { signToken } from "../utils/jwt";
 import { REVIEWER_ROLES, type Role, type SignupRole } from "../db/constants";
 import { getAgencyById } from "./agencies.service";
+import { paginated, type Paginated } from "../validators/pagination.validators";
 
 export class InvalidCredentialsError extends Error {}
 export class EmailInUseError extends Error {}
@@ -92,8 +93,63 @@ export async function createUser(input: {
   };
 }
 
-export async function listUsers(): Promise<PublicUser[]> {
-  return db.select(publicUserColumns).from(users);
+/**
+ * A user as the admin table needs it: the public columns plus the *name* of
+ * their agency.
+ *
+ * The name is joined in rather than left for the client to resolve from a
+ * separate agency list. Once agencies are themselves paginated, a client-side
+ * lookup would miss any agency outside the current page and the table would
+ * show "Agency #57" instead of its name — the join makes that impossible.
+ */
+export interface AdminUser extends PublicUser {
+  agencyName: string | null;
+}
+
+export async function listUsers(input: {
+  page: number;
+  limit: number;
+  q?: string;
+  role?: Role;
+}): Promise<Paginated<AdminUser>> {
+  const filters = [];
+
+  if (input.q) {
+    // Substring match can't use the email index, but an admin user list is
+    // small and admin-only — clarity wins over a prefix-only search here.
+    const term = `%${input.q}%`;
+    filters.push(or(like(users.name, term), like(users.email, term)));
+  }
+  if (input.role) filters.push(eq(users.role, input.role));
+
+  const where = filters.length > 0 ? and(...filters) : undefined;
+  const offset = (input.page - 1) * input.limit;
+
+  const [rows, [countRow]] = await Promise.all([
+    db
+      .select({ ...publicUserColumns, agencyName: agencies.name })
+      .from(users)
+      .leftJoin(agencies, eq(users.agencyId, agencies.id))
+      .where(where)
+      .orderBy(asc(users.id))
+      .limit(input.limit)
+      .offset(offset),
+    db.select({ count: sql<number>`count(*)` }).from(users).where(where),
+  ]);
+
+  return paginated(rows, Number(countRow?.count ?? 0), input);
+}
+
+/**
+ * The current user behind a token/cookie. Read fresh from the DB rather than
+ * echoing the JWT payload — a token minted before an admin changed someone's
+ * role or agency would otherwise report stale privileges to the UI, and the
+ * client would render buttons the API then refuses. Same reasoning as the
+ * workflow layer re-reading the actor per action.
+ */
+export async function getUserById(id: number): Promise<PublicUser | null> {
+  const [row] = await db.select(publicUserColumns).from(users).where(eq(users.id, id));
+  return row ?? null;
 }
 
 export async function updateUserRole(id: number, role: Role): Promise<PublicUser | null> {

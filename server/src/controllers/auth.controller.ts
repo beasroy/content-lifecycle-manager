@@ -57,6 +57,23 @@ export async function signupHandler(req: Request, res: Response) {
 }
 
 
+/**
+ * Who am I? The browser can't read the httpOnly auth cookie, so this is how a
+ * freshly-loaded page recovers its session: the cookie rides along
+ * automatically, and the server answers with the current user. Without it the
+ * client would have to keep a copy of the token in JS-readable storage, which
+ * would defeat the point of httpOnly entirely.
+ */
+export async function meHandler(req: Request, res: Response) {
+  const user = await authService.getUserById(req.user!.sub);
+  if (!user) {
+    // valid token, deleted account — clear the cookie so the client stops retrying
+    res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
+    return res.status(401).json({ error: "Account no longer exists" });
+  }
+  return res.status(200).json({ user });
+}
+
 export async function logoutHandler(_req: Request, res: Response) {
   res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
   return res.status(200).json({ message: "Logged out" });

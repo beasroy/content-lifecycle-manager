@@ -57,6 +57,11 @@ export const updateUserAgencySchema = z.object({
   agencyId: z.number().int().positive(),
 });
 
+/** Extra filters on GET /users, on top of the shared pagination params. */
+export const listUsersQuerySchema = z.object({
+  role: z.enum(ROLES).optional(),
+});
+
 export type LoginInput = z.infer<typeof loginSchema>;
 export type SignupInput = z.infer<typeof signupSchema>;
 export type CreateUserInput = z.infer<typeof createUserSchema>;
