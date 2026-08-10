@@ -1,11 +1,12 @@
 
 import { eq } from "drizzle-orm";
 import { db, pool } from "./client";
-import { users } from "./schema";
+import { agencies, users } from "./schema";
 import { hashPassword } from "../utils/password";
-import type { Role } from "./constants";
+import { REVIEWER_ROLES, type Role } from "./constants";
 
 const SEED_PASSWORD = process.env.SEED_USER_PASSWORD ?? "Password123!";
+const SEED_AGENCY_NAME = "Default Agency";
 
 const SEED_USERS: Array<{ name: string; email: string; role: Role }> = [
   { name: "Admin", email: "admin@x.com", role: "admin" },
@@ -17,10 +18,29 @@ const SEED_USERS: Array<{ name: string; email: string; role: Role }> = [
 async function seed() {
   const passwordHash = await hashPassword(SEED_PASSWORD);
 
+  // seeded brand/compliance reviewers need an agency (agency_id) to be
+  // routable at all, and campaign creation needs at least one agency to pick
+  let [agency] = await db.select().from(agencies).where(eq(agencies.name, SEED_AGENCY_NAME));
+  if (!agency) {
+    const [result] = await db.insert(agencies).values({ name: SEED_AGENCY_NAME });
+    agency = { id: result.insertId, name: SEED_AGENCY_NAME, createdAt: null };
+    console.log(`seeded agency: ${SEED_AGENCY_NAME} (id ${agency.id})`);
+  } else {
+    console.log(`skip (already exists): agency "${SEED_AGENCY_NAME}"`);
+  }
+
   for (const seedUser of SEED_USERS) {
+    const isReviewer = (REVIEWER_ROLES as readonly Role[]).includes(seedUser.role);
     const [existing] = await db.select().from(users).where(eq(users.email, seedUser.email));
+
     if (existing) {
-      console.log(`skip (already exists): ${seedUser.email}`);
+      // backfill agency_id on reviewer accounts seeded before agencies existed
+      if (isReviewer && existing.agencyId === null) {
+        await db.update(users).set({ agencyId: agency.id }).where(eq(users.id, existing.id));
+        console.log(`backfilled agency on: ${seedUser.email}`);
+      } else {
+        console.log(`skip (already exists): ${seedUser.email}`);
+      }
       continue;
     }
 
@@ -29,6 +49,7 @@ async function seed() {
       email: seedUser.email,
       passwordHash,
       role: seedUser.role,
+      agencyId: isReviewer ? agency.id : null,
     });
     console.log(`seeded: ${seedUser.email} (${seedUser.role})`);
   }

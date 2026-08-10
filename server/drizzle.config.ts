@@ -1,6 +1,3 @@
-// drizzle.config.ts — drives `drizzle-kit generate|push|studio`.
-// Schema in src/db/schema.ts is the source of truth; migrations land in ./drizzle.
-
 import "dotenv/config";
 import { defineConfig } from "drizzle-kit";
 

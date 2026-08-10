@@ -8,6 +8,13 @@
       "when": 1786301639099,
       "tag": "0000_pretty_vin_gonzales",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1786337948116,
+      "tag": "0001_nifty_franklin_storm",
+      "breakpoints": true
     }
   ]
 }

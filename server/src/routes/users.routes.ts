@@ -5,6 +5,7 @@ import {
   createUserHandler,
   listUsersHandler,
   updateUserRoleHandler,
+  updateUserAgencyHandler,
 } from "../controllers/users.controller";
 import { asyncHandler } from "../utils/asyncHandler";
 
@@ -16,5 +17,6 @@ router.use(authenticate, requireRole("admin"));
 router.get("/", asyncHandler(listUsersHandler));
 router.post("/", asyncHandler(createUserHandler));
 router.patch("/:id/role", asyncHandler(updateUserRoleHandler));
+router.patch("/:id/agency", asyncHandler(updateUserAgencyHandler));
 
 export default router;

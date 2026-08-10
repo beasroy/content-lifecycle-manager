@@ -7,8 +7,25 @@ export const ROLES = [
 export type Role = (typeof ROLES)[number];
 
 
-export const SIGNUP_ROLES = ROLES.filter((role) => role !== "admin");
-export type SignupRole = Exclude<Role, "admin">;
+// roles that review content and are routed by agency (users.agency_id /
+// content.agency_id) — creator/admin are never agency-scoped
+export const REVIEWER_ROLES = ["brand_reviewer", "compliance_reviewer"] as const;
+export type ReviewerRole = (typeof REVIEWER_ROLES)[number];
+
+// Roles a caller may self-assign via POST /auth/signup. REVIEWER_ROLES are
+// deliberately excluded: they carry real agency-scoped approve/reject power,
+// and self-signup has no way to verify a claimed agency affiliation — an
+// unverified signup could self-assign as reviewer for an agency it has
+// nothing to do with. Reviewer accounts are created by an admin instead
+// (POST /users, which already requires agencyId).
+//
+// SEAM: to open reviewer self-signup later without redesigning this, add an
+// invite-token flow — admin issues a single-use token scoped to {agencyId,
+// role}, POST /auth/signup accepts a `token` instead of a free-choice role,
+// and the token (not the caller) determines role + agencyId. At that point
+// REVIEWER_ROLES would move into a token-gated signup path, not this list.
+export const SIGNUP_ROLES = ["creator"] as const;
+export type SignupRole = (typeof SIGNUP_ROLES)[number];
 
 
 export const CONTENT_TYPES = ["campaign", "ad"] as const;

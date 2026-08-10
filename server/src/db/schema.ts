@@ -22,6 +22,17 @@ import {
   MEDIA_STATUSES,
 } from "./constants";
 
+// -- agencies -------------------------------------------------------------
+// External review agencies. A brand_reviewer/compliance_reviewer belongs to
+// one agency (users.agency_id); a campaign is routed to one agency
+// (content.agency_id) at creation time, and only that agency's reviewers
+// may act on it (or its ads) at either review stage.
+export const agencies = mysqlTable("agencies", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 120 }).notNull().unique(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 // -- users --------------------------------------------------------------------
 export const users = mysqlTable("users", {
   id: int("id").autoincrement().primaryKey(),
@@ -29,6 +40,8 @@ export const users = mysqlTable("users", {
   email: varchar("email", { length: 190 }).notNull().unique(),
   passwordHash: varchar("password_hash", { length: 255 }).notNull(),
   role: mysqlEnum("role", ROLES).notNull(),
+  // set only for brand_reviewer/compliance_reviewer; null for creator/admin
+  agencyId: int("agency_id").references(() => agencies.id),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -48,12 +61,17 @@ export const content = mysqlTable(
     createdBy: int("created_by")
       .notNull()
       .references(() => users.id),
+    // set at campaign creation, copied onto its ads; routes review to one agency
+    agencyId: int("agency_id")
+      .notNull()
+      .references(() => agencies.id),
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
   },
   (t) => [
     index("idx_content_parent").on(t.parentId),
     index("idx_content_status").on(t.status),
+    index("idx_content_agency").on(t.agencyId),
   ]
 );
 
