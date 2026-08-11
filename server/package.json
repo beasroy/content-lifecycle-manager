@@ -10,11 +10,11 @@
     "start": "node dist/server.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node dist/db/migrate.js",
-    "db:baseline": "node dist/db/baseline.js",
     "db:migrate:kit": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "db:wipe": "tsx src/db/wipe.ts"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

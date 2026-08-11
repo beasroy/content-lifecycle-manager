@@ -28,23 +28,7 @@ async function main() {
   const migrationsFolder = path.join(__dirname, "..", "..", "drizzle");
 
   console.log(`[migrate] applying from ${migrationsFolder}`);
-  try {
-    await migrate(db, { migrationsFolder });
-  } catch (err) {
-    const cause = err instanceof Error && "cause" in err ? err.cause : null;
-    const code =
-      cause && typeof cause === "object" && "code" in cause
-        ? String((cause as { code: unknown }).code)
-        : "";
-    if (code === "ER_TABLE_EXISTS_ERROR") {
-      console.error(
-        "[migrate] Schema already exists but migration history is missing.\n" +
-          "  One-time fix: set Pre-deploy to `npm run db:baseline`, deploy once,\n" +
-          "  then switch Pre-deploy back to `npm run db:migrate`."
-      );
-    }
-    throw err;
-  }
+  await migrate(db, { migrationsFolder });
   console.log("[migrate] done");
 
   await connection.end();
