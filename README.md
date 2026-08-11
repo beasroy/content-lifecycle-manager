@@ -315,6 +315,8 @@ Reopening is per-ad and creator-initiated, so a rejection naming two of five ads
 
 *Known limitation:* the rejection comment is free text, so the system doesn't structurally know which ads were objected to — the creator reads the comment and decides what to reopen. See [Future scope](#future-scope).
 
+**2c. Removing an ad.** Sometimes the fix for a rejected ad isn't editing it — it's dropping it from the package entirely. `DELETE /ads/:id` permanently removes an ad, gated the same way editing is: only while the ad itself is `DRAFT`. That single check is sufficient — it needs no separate campaign-status check, because an ad can only ever *reach* `DRAFT` through creation, a marketing reject, or a reopen, and reopen already refuses unless the parent campaign is `DRAFT`. So "ad is DRAFT" already implies "campaign is DRAFT" in every reachable state. Removal is a hard delete — the ad's own media, approval history, and version snapshots go with it (child rows are deleted in dependency order inside the same transaction; there's no `ON DELETE CASCADE` on those foreign keys, deliberately, so an accidental delete elsewhere in the codebase can't silently take an audit trail with it). This is a deliberate scope call, not an oversight: it's the creator discarding their own not-yet-committed-to-the-package work, not editing a record after the fact.
+
 **3. Editing and versioning are separate mechanisms.** A plain edit (`PATCH`) mutates only the live row and does **not** write a version or bump `current_version` — a creator can iterate freely while in `DRAFT`. A version is written **only on submit**. So "version 3" means "the third payload actually sent for review," not "the third keystroke" — which is what makes the version history useful as a record of review cycles rather than noise.
 
 **4. No-op resubmits are refused (422).** Each submit stores a SHA-256 `payload_hash`. If a resubmit's fingerprint matches the last version's, it's rejected with *"No changes since last submission"* — nothing is written, the item stays in `DRAFT`. This stops rejected work being bounced straight back at a reviewer unchanged. The guard is skipped when the last recorded action was a `reopen` (a creator's own action, no reviewer involved) — otherwise reopening an ad by mistake would strand it in `DRAFT` forever and permanently block its campaign's gate.
@@ -393,6 +395,7 @@ Base `/api`. Everything except `/auth/login` and `/auth/signup` requires `Author
 | `POST` | `/ads/:id/reject` | marketing only, same agency | Back to `DRAFT`; **`comment` required** |
 | `POST` | `/ads/:id/media` | creator, admin | Attach media — DRAFT only, owner only |
 | `DELETE` | `/media/:id` | creator, admin | Remove media — DRAFT only, owner only |
+| `DELETE` | `/ads/:id` | creator, admin | Permanently remove an ad from its campaign — DRAFT only, owner only |
 | `GET` | `/ads/:id/history` | any auth (scoped) | Ad audit log |
 | `GET` | `/ads/:id/versions` | any auth (scoped) | Ad version snapshots |
 | `GET` | `/ads/:id/versions/:versionNo` | any auth (scoped) | One version's frozen title/body + media |

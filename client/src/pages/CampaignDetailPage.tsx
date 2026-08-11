@@ -458,9 +458,21 @@ function AdRow({
   // approved ad can only be reopened while its parent campaign is still
   // DRAFT — once submitted, the package is frozen for review.
   const canReopen = campaignIsDraft && ad.status === "APPROVED";
+  // Same rule as editing (`isEditable`): an ad can only be removed while
+  // it's DRAFT, which — since reopen itself is gated on the campaign being
+  // DRAFT — already guarantees the campaign is too.
+  const canRemove = campaignIsDraft && ad.status === "DRAFT";
 
   const reopenMutation = useMutation({
     mutationFn: () => adsApi.reopenAd(ad.id, ad.currentVersion),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["campaigns", campaignId] });
+      void qc.invalidateQueries({ queryKey: ["campaigns"] });
+    },
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: () => adsApi.removeAd(ad.id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["campaigns", campaignId] });
       void qc.invalidateQueries({ queryKey: ["campaigns"] });
@@ -489,6 +501,11 @@ function AdRow({
               {errMsg(reopenMutation.error, "Could not reopen ad")}
             </p>
           )}
+          {removeMutation.isError && (
+            <p className="mt-0.5 text-xs text-danger">
+              {errMsg(removeMutation.error, "Could not remove ad")}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {canReopen && (
@@ -505,6 +522,22 @@ function AdRow({
               }}
             >
               {reopenMutation.isPending ? "Reopening…" : "Reopen to edit"}
+            </button>
+          )}
+          {canRemove && (
+            <button
+              type="button"
+              className="btn btn-ghost rounded-full px-3 py-1 text-xs text-danger hover:bg-danger/10"
+              disabled={removeMutation.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (window.confirm(`Remove "${ad.title}" from this campaign? This can't be undone.`)) {
+                  removeMutation.mutate();
+                }
+              }}
+            >
+              {removeMutation.isPending ? "Removing…" : "Remove"}
             </button>
           )}
           <AdStatusBadge status={ad.status} lastAction={ad.lastAction} />

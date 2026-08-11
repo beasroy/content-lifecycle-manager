@@ -153,6 +153,11 @@ export async function removeMediaHandler(req: Request, res: Response) {
   return res.status(204).send();
 }
 
+export async function removeAdHandler(req: Request, res: Response) {
+  await adsService.removeAd(parseId(req.params.id), actorFrom(req));
+  return res.status(204).send();
+}
+
 export async function listHistoryHandler(req: Request, res: Response) {
   const history = await adsService.listHistory(parseId(req.params.id), actorFrom(req));
   return res.status(200).json(history);

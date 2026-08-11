@@ -1,5 +1,5 @@
 import { useEffect, useState, type SubmitEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
 import * as adsApi from "../api/ads";
@@ -18,6 +18,7 @@ export function AdDetailPage() {
   const campaignId = Number(id);
   const adId = Number(adIdParam);
   const qc = useQueryClient();
+  const navigate = useNavigate();
 
   const adQuery = useQuery({
     queryKey: ["ads", adId],
@@ -89,6 +90,18 @@ export function AdDetailPage() {
       refresh();
     },
     onError: (err) => setActionError(errMsg(err, "Could not reopen ad")),
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: () => adsApi.removeAd(adId),
+    onSuccess: () => {
+      setActionError(null);
+      void qc.invalidateQueries({ queryKey: ["campaigns", campaignId] });
+      void qc.invalidateQueries({ queryKey: ["campaigns"] });
+      // The ad no longer exists — nothing left on this page to show.
+      navigate(`/campaigns/${campaignId}`, { replace: true });
+    },
+    onError: (err) => setActionError(errMsg(err, "Could not remove ad")),
   });
 
   const attachMutation = useMutation({
@@ -189,6 +202,22 @@ export function AdDetailPage() {
                 onClick={() => reopenMutation.mutate()}
               >
                 {reopenMutation.isPending ? "Reopening…" : "Reopen to edit"}
+              </button>
+            )}
+            {isDraft && (
+              <button
+                type="button"
+                className="btn btn-ghost rounded-full text-danger hover:bg-danger/10"
+                disabled={removeMutation.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(`Remove "${ad.title}" from this campaign? This can't be undone.`)
+                  ) {
+                    removeMutation.mutate();
+                  }
+                }}
+              >
+                {removeMutation.isPending ? "Removing…" : "Remove ad"}
               </button>
             )}
           </div>

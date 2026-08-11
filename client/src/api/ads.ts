@@ -81,3 +81,8 @@ export function attachMedia(
 export function deleteMedia(mediaId: number) {
   return api<void>(`/media/${mediaId}`, { method: "DELETE" });
 }
+
+/** Permanently remove an ad from its campaign — DRAFT only. */
+export function removeAd(id: number) {
+  return api<void>(`/ads/${id}`, { method: "DELETE" });
+}

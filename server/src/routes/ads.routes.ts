@@ -10,6 +10,7 @@ import {
   listReviewQueueHandler,
   listVersionsHandler,
   rejectAdHandler,
+  removeAdHandler,
   reopenAdHandler,
   submitAdHandler,
   updateAdHandler,
@@ -45,6 +46,10 @@ router.post("/:id/submit", requireRole("creator", "admin"), asyncHandler(submitA
 // Re-open an APPROVED ad so it can be fixed after a campaign-level reviewer
 // objects to it — the service refuses unless the parent campaign is DRAFT.
 router.post("/:id/reopen", requireRole("creator", "admin"), asyncHandler(reopenAdHandler));
+
+// Permanently remove an ad from its campaign — DRAFT only (which, per
+// reopen's own precondition, also means the parent campaign is DRAFT
+router.delete("/:id", requireRole("creator", "admin"), asyncHandler(removeAdHandler));
 
 // Ads are reviewed in ONE step, by marketing. Brand and compliance review the
 // assembled campaign instead (SPEC.md §1) — they are not accepted here, and

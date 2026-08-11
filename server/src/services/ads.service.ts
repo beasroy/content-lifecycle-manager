@@ -263,6 +263,42 @@ export async function removeMedia(mediaId: number, actor: Actor): Promise<void> 
   });
 }
 
+/**
+ * Hard-deletes the row and everything scoped to it (media, approval history,
+ * version snapshots) — there's no soft-delete or undo. That's a deliberate
+ * scope call: this is the creator discarding their own not-yet-committed
+ * work, not editing someone else's audit trail after the fact.
+ */
+export async function removeAd(adId: number, actor: Actor): Promise<void> {
+  await db.transaction(async (tx) => {
+    const row = await workflow.lockContent(tx, adId, adWorkflow);
+    if (!isEditable(row.status)) {
+      throw new UnprocessableError(
+        `An ad can only be removed while it is DRAFT (current state: ${row.status})`
+      );
+    }
+    await workflow.assertIsOwner(tx, row, actor, adWorkflow);
+
+    // Child rows first — no ON DELETE CASCADE on these FKs (the audit tables
+    // are meant to be immutable in the ordinary course of things; cascading
+    // by default would make that too easy to lose by accident elsewhere).
+    const versions = await tx
+      .select({ id: contentVersions.id })
+      .from(contentVersions)
+      .where(eq(contentVersions.contentId, adId));
+    const versionIds = versions.map((v) => v.id);
+    if (versionIds.length > 0) {
+      await tx
+        .delete(contentVersionMedia)
+        .where(inArray(contentVersionMedia.versionId, versionIds));
+    }
+    await tx.delete(contentVersions).where(eq(contentVersions.contentId, adId));
+    await tx.delete(media).where(eq(media.contentId, adId));
+    await tx.delete(approvalHistory).where(eq(approvalHistory.contentId, adId));
+    await tx.delete(content).where(eq(content.id, adId));
+  });
+}
+
 export async function listHistory(adId: number, actor: Actor) {
   await getAdById(adId, actor); // 404/403 for an unreadable id before returning []
   return db
