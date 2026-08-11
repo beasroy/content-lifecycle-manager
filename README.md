@@ -78,6 +78,27 @@ npm run dev                # Vite dev server, default http://localhost:5173
 
 No client env vars are required for local dev — the API base URL defaults to same-origin `/api` via Vite's dev proxy assumptions; point it at your server if you deploy the two separately.
 
+### Deploying
+
+**Server → Railway** (or any container/Node host):
+- The start command must be non-interactive. `npm start` runs `drizzle-kit migrate && node dist/server.js` — `migrate` applies the committed SQL files in `drizzle/*.sql` and is safe to rerun on every boot (it tracks what's already applied and skips it). **Never point a deploy's start command at `npm run db:push`** — `push` prompts for confirmation on ambiguous schema changes and needs a TTY; with none available it hangs forever, which reads to the platform as an unresponsive process and triggers an endless crash/restart loop.
+- Set `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CORS_ORIGIN` as env vars on the service (see the table above). `CORS_ORIGIN` only matters if a frontend calls this API directly, cross-origin — if you proxy through Vercel rewrites (below), it's never exercised.
+- `drizzle-kit` is a `dependency`, not a `devDependency` — deliberate, since some platforms omit devDependencies on a production install, and it's needed at runtime now for the migrate-on-boot step.
+
+**Client → Vercel:**
+The client calls `fetch('/api/...')` — same-origin, relying on Vite's dev proxy locally. Vercel has no equivalent, so add a `vercel.json` in `client/` that proxies `/api/*` to the deployed server at Vercel's edge, keeping the browser's view same-origin — no CORS changes needed, and no cookie `SameSite` changes needed (the auth cookie is `SameSite=Lax`, which only survives same-origin requests):
+
+```json
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://<your-railway-app>.up.railway.app/api/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
+```
+
+The second rule is required independent of the API proxy — the app uses `BrowserRouter`, so a hard refresh on any client-side route needs an explicit SPA fallback to `index.html`.
+
 ### Try it end-to-end
 
 1. Open the client, log in as **Creator** (`creator@x.com` / seeded password, or use the one-click demo login button).
@@ -511,7 +532,9 @@ Beyond the workflow logic itself, a number of real bugs surfaced while building 
 - **Login redirect race.** The login/signup pages navigated to the post-login destination *imperatively*, off the resolved login promise, in the same tick as the `setUser()` call that promise triggers. If that state commit landed a tick late, the destination route's role guard could evaluate against the not-yet-updated identity and bounce to the homepage — even though login had, in fact, succeeded. Fixed by relying solely on the page's existing declarative `if (user) <Navigate />`, which only fires once the identity is actually committed.
 - **Stale "rejected" framing after the fix was already made.** A campaign's own `lastAction` only changes when the *campaign* itself is resubmitted — fixing and re-approving an ad underneath it doesn't touch that row. Naively deriving "is this actually still a problem" from "are all ads approved" doesn't work either, since that's trivially true immediately after almost any reject (rejecting a campaign never touches its ads' statuses). Resolved with a `changedSinceRejection` signal computed server-side from `updated_at` timestamps — has *anything* (the campaign or any of its ads) actually changed since the rejection, versus just happening to already be in an approved state.
 - **Generic loading spinner mislabeled as a session check.** A shared `PageLoading` component defaulted its text to "Checking your session…" and was reused for every ordinary data-fetch loading state across the app, not just the actual auth probe — misleadingly implying every page load was re-authenticating. Given each usage a real, contextual label instead.
+- **Logout raced its own redirect and poisoned the next login.** `handleLogout` called `logout()` (clears `user`) then `navigate("/")`. If a protected route was still mounted when `user` went null, its `RequireAuth` guard re-rendered on that same change and fired its *own* redirect to `/login` with `state: { from: <that route> }` — the same mechanism meant for "session expired, come back here." That redirect could win the race, leaving a stale `from` in history state that then hijacked whichever login happened next, even into a completely different role: it tried to land back on the old route, `RequireAuth` correctly rejected the new role for it, and fell through to `/`. Fixed by navigating first, so the guarded route unmounts before `user` ever changes.
 - **DB connection pool silently hanging on a dead socket** — see [Backend architecture](#backend-architecture).
+- **Deploy crash loop from an interactive migration command.** A deploy start command invoking `drizzle-kit push` hung forever waiting for a confirmation prompt with no TTY available, which the host read as an unresponsive process and restarted — endlessly. Fixed by using `drizzle-kit migrate` instead (applies the committed SQL files non-interactively, safe to rerun) and moving `drizzle-kit` out of `devDependencies` so it's guaranteed present at runtime regardless of how the platform's production install is configured.
 
 ---
 

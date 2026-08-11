@@ -38,8 +38,19 @@ export function Navbar({ variant = "landing" }: NavbarProps) {
   }, []);
 
   async function handleLogout() {
-    await logout();
+    // Navigate away *before* clearing the user, not after. If a protected
+    // route is still mounted when `user` goes null, its RequireAuth guard
+    // re-renders on that same state change and fires its own redirect to
+    // /login — with `state: { from: <the route we're leaving} }`, the same
+    // mechanism meant for "your session expired, come back here after
+    // logging in". That races this navigate() and can win it, leaving a
+    // stale `from` sitting in history state that then hijacks whichever
+    // login happens next — even into a completely different role — since
+    // RequireAuth on that stale target only rejects it (wrong role) and
+    // falls back to "/". Navigating first unmounts the guarded route before
+    // `user` ever changes, so it never gets a chance to fire.
     navigate("/");
+    await logout();
   }
 
   const navSurface = dark

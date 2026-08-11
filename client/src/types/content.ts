@@ -24,6 +24,11 @@ export type Campaign = {
   agencyId: number;
   /** Joined server-side on list/detail */
   agencyName: string | null;
+  /** Joined server-side on list/detail only — who created this campaign.
+   *  Mainly for admin's cross-agency view, where campaigns from many
+   *  different creators are mixed into one list. */
+  createdByName?: string | null;
+  createdByEmail?: string | null;
   createdAt: string | null;
   updatedAt: string | null;
   aggregate: CampaignAggregate;

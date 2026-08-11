@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../api/client";
 import * as campaignsApi from "../api/campaigns";
 import { Navbar } from "../components/Navbar";
@@ -60,6 +61,11 @@ function bucketFor(c: Campaign): Tab {
 }
 
 export function CampaignsPage() {
+  const { user } = useAuth();
+  // Admin lands on this same page, but the server returns every campaign
+  // across every agency for them (see workflow.assertCanRead) — this isn't a
+  // second page, it's an oversight view of the one page.
+  const isAdmin = user?.role === "admin";
   const [tab, setTab] = useState<Tab>("draft");
 
   const query = useQuery({
@@ -111,18 +117,29 @@ export function CampaignsPage() {
         <header className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal">
-              Creator
+              {isAdmin ? "Operations" : "Creator"}
             </p>
             <h1 className="mt-1 font-display text-3xl tracking-tight text-ink">
-              Campaigns
+              {isAdmin ? "All campaigns" : "Campaigns"}
             </h1>
+            {isAdmin && (
+              <p className="mt-1 text-sm text-ink-soft">
+                Every campaign, across every agency — read-only oversight, not a
+                content-authoring view.
+              </p>
+            )}
           </div>
-          <Link
-            to="/campaigns/new"
-            className="btn rounded-full bg-ink px-5 py-2.5 text-white no-underline hover:bg-teal"
-          >
-            New campaign
-          </Link>
+          {/* Admin can technically create content too, but this page is their
+              oversight view across every creator's work — the primary CTA
+              belongs to creators, not here. */}
+          {!isAdmin && (
+            <Link
+              to="/campaigns/new"
+              className="btn rounded-full bg-ink px-5 py-2.5 text-white no-underline hover:bg-teal"
+            >
+              New campaign
+            </Link>
+          )}
         </header>
 
         <div
@@ -171,7 +188,7 @@ export function CampaignsPage() {
           <div className="rounded-2xl border border-dashed border-line bg-white px-6 py-16 text-center">
             <p className="font-display text-xl text-ink">{emptyTitle(tab)}</p>
             <p className="mt-2 text-sm text-ink-soft">{emptyHint(tab)}</p>
-            {tab === "draft" && (
+            {tab === "draft" && !isAdmin && (
               <Link
                 to="/campaigns/new"
                 className="btn mt-6 inline-flex rounded-full bg-ink px-5 text-white no-underline hover:bg-teal"
@@ -184,7 +201,7 @@ export function CampaignsPage() {
           <ul className="flex flex-col gap-3">
             {visible.map((c) => (
               <li key={c.id}>
-                <CampaignRow campaign={c} tab={tab} />
+                <CampaignRow campaign={c} tab={tab} showCreator={isAdmin} />
               </li>
             ))}
           </ul>
@@ -229,7 +246,8 @@ function emptyHint(tab: Tab): string {
 function CampaignRow({
   campaign: c,
   tab,
-}: Readonly<{ campaign: Campaign; tab: Tab }>) {
+  showCreator,
+}: Readonly<{ campaign: Campaign; tab: Tab; showCreator: boolean }>) {
   // `readyForReview` is trivially true right after almost any brand/compliance
   // reject (rejecting the campaign never touches ad statuses), so it can't be
   // used to infer "the creator already fixed this" — it just means all ads
@@ -254,6 +272,11 @@ function CampaignRow({
           <p className="mt-0.5 truncate text-xs text-ink-soft">
             Agency · {c.agencyName ?? `Agency #${c.agencyId}`}
           </p>
+          {showCreator && (
+            <p className="mt-0.5 truncate text-xs text-ink-soft">
+              Creator · {c.createdByName ?? c.createdByEmail ?? `User #${c.createdBy}`}
+            </p>
+          )}
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {rejected ? (
               <span className="rounded-md bg-danger px-2 py-0.5 text-[0.65rem] font-bold tracking-wide text-white">

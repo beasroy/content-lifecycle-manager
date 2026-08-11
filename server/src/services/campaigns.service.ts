@@ -3,7 +3,7 @@
 
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "../db/client";
-import { agencies, approvalHistory, content, contentVersions, media } from "../db/schema";
+import { agencies, approvalHistory, content, contentVersions, media, users } from "../db/schema";
 import { desc } from "drizzle-orm";
 import type { ApprovalAction, ContentStatus } from "../db/constants";
 import type { Stage } from "../domain/transitions";
@@ -40,6 +40,10 @@ export interface CampaignWithAggregate extends Campaign {
   aggregate: CampaignAggregate;
   /** Joined from agencies — avoids a second client lookup once lists grow. */
   agencyName: string | null;
+  /** Joined from users — lets admin's cross-agency campaign list show whose
+   *  campaign each row is without a second lookup per row. */
+  createdByName: string | null;
+  createdByEmail: string | null;
   /** Latest approval-history action + which stage made it, without a separate
    *  history fetch. `lastComment` is redacted to null for anyone but the
    *  creator/admin when the action is a reviewer decision (approve/reject) —
@@ -192,9 +196,15 @@ export async function listCampaigns(actor: Actor): Promise<CampaignWithAggregate
   }
 
   const campaigns = await db
-    .select({ ...workflow.contentColumns, agencyName: agencies.name })
+    .select({
+      ...workflow.contentColumns,
+      agencyName: agencies.name,
+      createdByName: users.name,
+      createdByEmail: users.email,
+    })
     .from(content)
     .leftJoin(agencies, eq(content.agencyId, agencies.id))
+    .leftJoin(users, eq(content.createdBy, users.id))
     .where(and(...conditions))
     .orderBy(asc(content.id));
 
@@ -231,12 +241,14 @@ export async function listCampaigns(actor: Actor): Promise<CampaignWithAggregate
     campaigns.map((c) => c.id)
   );
 
-  return campaigns.map(({ agencyName, ...row }) => {
+  return campaigns.map(({ agencyName, createdByName, createdByEmail, ...row }) => {
     const last = workflow.redactForRole(lastDecisionByCampaign.get(row.id), role);
     const campaignAds = adsByCampaign.get(row.id) ?? [];
     return {
       ...toCampaign(row),
       agencyName: agencyName ?? null,
+      createdByName: createdByName ?? null,
+      createdByEmail: createdByEmail ?? null,
       aggregate: aggregateStatus(campaignAds),
       lastAction: last?.action ?? null,
       lastComment: last?.comment ?? null,
@@ -319,9 +331,14 @@ export async function getCampaignById(
   const adRows = await childAds(db, id);
   const adIds = adRows.map((a) => a.id);
 
-  const [{ role }, agency, lastDecisions, adMedia] = await Promise.all([
+  const [{ role }, agency, creator, lastDecisions, adMedia] = await Promise.all([
     workflow.loadActor(db, actor),
     getAgencyById(campaign.agencyId),
+    db
+      .select({ name: users.name, email: users.email })
+      .from(users)
+      .where(eq(users.id, campaign.createdBy))
+      .then((rows) => rows[0] ?? null),
     // One query covers the campaign's own last decision and every ad's.
     lastDecisionsByContentId([id, ...adIds]),
     adIds.length
@@ -360,6 +377,8 @@ export async function getCampaignById(
     ...campaign,
     ads,
     agencyName: agency?.name ?? null,
+    createdByName: creator?.name ?? null,
+    createdByEmail: creator?.email ?? null,
     aggregate: aggregateStatus(ads),
     lastAction: campaignLast?.action ?? null,
     lastComment: campaignLast?.comment ?? null,
