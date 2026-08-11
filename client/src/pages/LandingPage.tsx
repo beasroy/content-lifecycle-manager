@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Navbar } from "../components/Navbar";
 import { useAuth } from "../auth/AuthContext";
 import { ROLE_STORIES } from "../lib/roleStories";
+import { homeForRole } from "../types";
 
 export function LandingPage() {
   const { user } = useAuth();
@@ -33,10 +34,16 @@ export function LandingPage() {
           <div className="landing-rise landing-rise--4 mt-8 flex flex-wrap items-center gap-3">
             {user ? (
               <Link
-                to={user.role === "admin" ? "/admin" : "/"}
+                to={homeForRole(user.role)}
                 className="btn rounded-full bg-white px-6 py-3 text-base font-semibold text-ink no-underline hover:bg-mist"
               >
-                {user.role === "admin" ? "Open admin" : `Continue as ${user.name}`}
+                {user.role === "admin"
+                  ? "Open admin"
+                  : user.role === "creator"
+                    ? "Open campaigns"
+                    : user.role === "marketing_reviewer"
+                      ? "Open review queue"
+                      : `Continue as ${user.name}`}
               </Link>
             ) : (
               <>

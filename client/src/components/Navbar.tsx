@@ -17,6 +17,10 @@ export function Navbar({ variant = "landing" }: NavbarProps) {
   const menuId = useId();
   const dark = variant === "landing";
   const onAdmin = location.pathname.startsWith("/admin");
+  const onCampaigns = location.pathname.startsWith("/campaigns");
+  const onMarketing = location.pathname.startsWith("/review/marketing");
+  const onBrand = location.pathname.startsWith("/review/brand");
+  const onCompliance = location.pathname.startsWith("/review/compliance");
 
   useEffect(() => {
     function onDocClick(e: MouseEvent) {
@@ -77,6 +81,46 @@ export function Navbar({ variant = "landing" }: NavbarProps) {
                   }`}
                 >
                   Admin
+                </Link>
+              )}
+              {(user.role === "creator" || user.role === "admin") && !onCampaigns && (
+                <Link
+                  to="/campaigns"
+                  className={`text-sm font-medium no-underline ${
+                    dark ? "text-white/85 hover:text-white" : "text-ink hover:text-teal"
+                  }`}
+                >
+                  Campaigns
+                </Link>
+              )}
+              {user.role === "marketing_reviewer" && !onMarketing && (
+                <Link
+                  to="/review/marketing"
+                  className={`text-sm font-medium no-underline ${
+                    dark ? "text-white/85 hover:text-white" : "text-ink hover:text-teal"
+                  }`}
+                >
+                  Review queue
+                </Link>
+              )}
+              {user.role === "brand_reviewer" && !onBrand && (
+                <Link
+                  to="/review/brand"
+                  className={`text-sm font-medium no-underline ${
+                    dark ? "text-white/85 hover:text-white" : "text-ink hover:text-teal"
+                  }`}
+                >
+                  Review queue
+                </Link>
+              )}
+              {user.role === "compliance_reviewer" && !onCompliance && (
+                <Link
+                  to="/review/compliance"
+                  className={`text-sm font-medium no-underline ${
+                    dark ? "text-white/85 hover:text-white" : "text-ink hover:text-teal"
+                  }`}
+                >
+                  Review queue
                 </Link>
               )}
               <div className="hidden items-center gap-2.5 sm:flex">

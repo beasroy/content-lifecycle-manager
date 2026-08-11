@@ -1,15 +1,15 @@
 import { useState, type SubmitEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
 import { PageLoading } from "../components/PageLoading";
 import { PasswordInput } from "../components/PasswordInput";
+import { homeForRole } from "../types";
 import { roleStoryFromSlug } from "../lib/roleStories";
 
 export function SignupPage() {
   const { signup, user, isLoading } = useAuth();
-  const navigate = useNavigate();
   const story = roleStoryFromSlug("creator");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -17,16 +17,18 @@ export function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  if (isLoading) return <PageLoading />;
-  if (user) return <Navigate to={user.role === "admin" ? "/admin" : "/"} replace />;
+  if (isLoading) return <PageLoading label="Checking your session…" />;
+  if (user) return <Navigate to={homeForRole(user.role)} replace />;
 
   async function onSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
     setPending(true);
     try {
+      // Same reasoning as LoginPage: let the `if (user) return <Navigate .../>`
+      // above handle the redirect, once `user` is actually committed — don't
+      // race it with a second navigate straight off the resolved promise.
       await signup({ name: name.trim(), email: email.trim(), password });
-      navigate("/", { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Signup failed");
     } finally {

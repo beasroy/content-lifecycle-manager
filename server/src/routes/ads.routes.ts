@@ -7,6 +7,7 @@ import {
   getAdHandler,
   getVersionHandler,
   listHistoryHandler,
+  listReviewQueueHandler,
   listVersionsHandler,
   rejectAdHandler,
   reopenAdHandler,
@@ -19,7 +20,17 @@ const router = Router();
 
 router.use(authenticate);
 
-// Reads: any authenticated role (SPEC.md §4.1)
+// The marketing reviewer's queue — every ad in their agency, across all
+// statuses, in one call. Agency scoping happens inside the service (see
+// listReviewQueue); admin may also call it to see everything.
+router.get(
+  "/",
+  requireRole("marketing_reviewer", "admin"),
+  asyncHandler(listReviewQueueHandler)
+);
+
+// Reads: any authenticated role may request a specific id, but the service
+// scopes what comes back — creator's own, reviewer's own agency, admin all.
 router.get("/:id", asyncHandler(getAdHandler));
 router.get("/:id/history", asyncHandler(listHistoryHandler));
 router.get("/:id/versions", asyncHandler(listVersionsHandler));

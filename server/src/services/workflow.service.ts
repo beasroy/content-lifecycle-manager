@@ -11,7 +11,7 @@ import {
   media,
   users,
 } from "../db/schema";
-import type { ApprovalAction, ContentType } from "../db/constants";
+import type { ApprovalAction, ContentType, Role } from "../db/constants";
 import { isEditable, resolve, type TransitionActor } from "../domain/transitions";
 import {
   BadRequestError,
@@ -128,6 +128,10 @@ export async function updateContent(input: {
 export async function submitContent(input: {
   id: number;
   expectedVersion?: number;
+  /** What the creator built or changed. Whether this is required at all is a
+   *  per-type call made in the validator (campaigns require it; ads don't) —
+   *  this layer just stores whatever came through. */
+  comment?: string;
   actor: Actor;
   config: WorkflowConfig;
 }): Promise<ContentRow> {
@@ -156,6 +160,8 @@ export async function submitContent(input: {
       .orderBy(desc(contentVersions.versionNo))
       .limit(1);
 
+    const lastAction = await lastHistoryAction(tx, row.id);
+
     // No-op guard (SPEC.md §3.4): a resubmit that changed nothing wastes a
     // reviewer's time, so it's refused rather than silently re-queued.
     //
@@ -164,11 +170,8 @@ export async function submitContent(input: {
     // rejected it, but a reopen is the creator's own action with no reviewer
     // involved. Without this exemption, reopening an ad by mistake would
     // strand it in DRAFT forever and permanently block its campaign's gate.
-    if (lastVersion?.payloadHash === payload.payloadHash) {
-      const lastAction = await lastHistoryAction(tx, row.id);
-      if (lastAction !== "reopen") {
-        throw new UnprocessableError("No changes since last submission");
-      }
+    if (lastVersion?.payloadHash === payload.payloadHash && lastAction !== "reopen") {
+      throw new UnprocessableError("No changes since last submission");
     }
 
     const nextVersion = row.currentVersion + 1;
@@ -206,7 +209,7 @@ export async function submitContent(input: {
       fromState: row.status,
       toState: outcome.to,
       stage: outcome.stage,
-      comment: null,
+      comment: input.comment?.trim() || null,
     });
 
     return reload(tx, row.id, input.config);
@@ -359,15 +362,69 @@ async function reload(tx: Tx, id: number, config: WorkflowConfig): Promise<Conte
 /**
  * Re-read the acting user's role + agency from the DB (see `Actor`). Throws if
  * the account has since been deleted — a valid token for a gone user must not
- * be able to move content.
+ * be able to move content. Accepts a plain `db` handle too, so read paths that
+ * never open a transaction (see `assertCanRead`) can reuse it.
  */
-export async function loadActor(tx: Tx, actor: Actor): Promise<TransitionActor> {
+export async function loadActor(
+  tx: Tx | typeof db,
+  actor: Actor
+): Promise<TransitionActor> {
   const [row] = await tx
     .select({ role: users.role, agencyId: users.agencyId })
     .from(users)
     .where(eq(users.id, actor.id));
   if (!row) throw new NotFoundError("Acting user no longer exists");
   return { role: row.role, agencyId: row.agencyId };
+}
+
+/**
+ * Read-time authorization, mirroring the write-side rules: a creator sees
+ * only their own content, a reviewer sees only their agency's, admin sees
+ * everything. Writes get agency scoping for free from `resolve()` in
+ * transitions.ts and ownership from `assertIsOwner`; reads had neither,
+ * which meant any authenticated user could fetch any campaign or ad by id.
+ */
+export async function assertCanRead(
+  tx: Tx | typeof db,
+  row: ContentRow,
+  actor: Actor,
+  config: WorkflowConfig
+): Promise<void> {
+  const { role, agencyId } = await loadActor(tx, actor);
+  if (role === "admin") return;
+  if (role === "creator") {
+    if (row.createdBy === actor.id) return;
+    throw new ForbiddenError(
+      `Only the creator of this ${config.label.toLowerCase()} may view it`
+    );
+  }
+  // Reviewer roles: agency-scoped, same rule `resolve()` applies to decisions.
+  if (agencyId !== null && agencyId === row.agencyId) return;
+  throw new ForbiddenError(
+    `You may only view ${config.label.toLowerCase()}s in your agency`
+  );
+}
+
+/**
+ * A reviewer's approve/reject comment is feedback for the creator, not for
+ * the next reviewer in the chain — marketing's reasoning shouldn't reach
+ * brand, brand's shouldn't reach compliance, and so on. A creator-authored
+ * note (submit/reopen) has no such restriction: its whole purpose is to tell
+ * whichever reviewer is up next what changed, so it passes through untouched.
+ *
+ * Only the creator and admin ever see a reviewer's comment text.
+ */
+export function redactForRole<T extends { action: ApprovalAction; comment: string | null }>(
+  decision: T | null | undefined,
+  viewerRole: Role
+): T | null | undefined {
+  if (!decision) return decision;
+  const isReviewerDecision = decision.action === "approve" || decision.action === "reject";
+  const viewerIsReviewer = viewerRole !== "creator" && viewerRole !== "admin";
+  if (isReviewerDecision && viewerIsReviewer) {
+    return { ...decision, comment: null };
+  }
+  return decision;
 }
 
 /**

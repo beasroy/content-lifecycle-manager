@@ -25,7 +25,7 @@ export function RequireAuth({ children, roles }: Readonly<RequireAuthProps>) {
   const { user, isLoading } = useAuth();
   const location = useLocation();
 
-  if (isLoading) return <PageLoading />;
+  if (isLoading) return <PageLoading label="Checking your session…" />;
 
   if (!user) {
     // Remember where they were headed so login can send them back.

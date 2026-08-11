@@ -40,13 +40,16 @@ export async function createCampaignHandler(req: Request, res: Response) {
   return res.status(201).json(campaign);
 }
 
-export async function listCampaignsHandler(_req: Request, res: Response) {
-  const campaigns = await campaignsService.listCampaigns();
+export async function listCampaignsHandler(req: Request, res: Response) {
+  const campaigns = await campaignsService.listCampaigns(actorFrom(req));
   return res.status(200).json(campaigns);
 }
 
 export async function getCampaignHandler(req: Request, res: Response) {
-  const campaign = await campaignsService.getCampaignById(parseId(req.params.id));
+  const campaign = await campaignsService.getCampaignById(
+    parseId(req.params.id),
+    actorFrom(req)
+  );
   return res.status(200).json(campaign);
 }
 
@@ -72,12 +75,15 @@ export async function updateCampaignHandler(req: Request, res: Response) {
 export async function submitCampaignHandler(req: Request, res: Response) {
   const parsed = submitCampaignSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
-    throw new BadRequestError("expectedVersion must be a positive integer if provided");
+    throw new BadRequestError(
+      "comment is required (what you built or changed); expectedVersion must be a positive integer if provided"
+    );
   }
 
   const campaign = await campaignsService.submitCampaign({
     campaignId: parseId(req.params.id),
     expectedVersion: parsed.data.expectedVersion,
+    comment: parsed.data.comment,
     actor: actorFrom(req),
   });
 
@@ -119,12 +125,18 @@ export async function rejectCampaignHandler(req: Request, res: Response) {
 }
 
 export async function listCampaignHistoryHandler(req: Request, res: Response) {
-  const history = await campaignsService.listCampaignHistory(parseId(req.params.id));
+  const history = await campaignsService.listCampaignHistory(
+    parseId(req.params.id),
+    actorFrom(req)
+  );
   return res.status(200).json(history);
 }
 
 export async function listCampaignVersionsHandler(req: Request, res: Response) {
-  const versions = await campaignsService.listCampaignVersions(parseId(req.params.id));
+  const versions = await campaignsService.listCampaignVersions(
+    parseId(req.params.id),
+    actorFrom(req)
+  );
   return res.status(200).json(versions);
 }
 
@@ -138,8 +150,11 @@ export async function createAdHandler(req: Request, res: Response) {
     campaignId: parseId(req.params.id),
     title: parsed.data.title,
     body: parsed.data.body,
-    createdBy: req.user!.sub,
+    actor: actorFrom(req),
   });
 
-  return res.status(201).json(ad);
+  // A freshly created ad has no approval-history rows yet, so lastAction and
+  // lastComment are trivially null — keeps this response shape-compatible
+  // with every other place an Ad is returned.
+  return res.status(201).json({ ...ad, lastAction: null, lastComment: null });
 }

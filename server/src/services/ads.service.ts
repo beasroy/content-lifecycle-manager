@@ -1,19 +1,20 @@
 // Ads = sub-content. One review step: a marketing reviewer QCs
 
 
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../db/client";
 import {
+  agencies,
   approvalHistory,
   content,
   contentVersionMedia,
   contentVersions,
   media,
 } from "../db/schema";
-import type { ContentStatus, MediaType } from "../db/constants";
+import type { ApprovalAction, ContentStatus, MediaType } from "../db/constants";
 import { isEditable } from "../domain/transitions";
 import { fingerprintAd } from "../utils/fingerprint";
-import { NotFoundError, UnprocessableError } from "../utils/errors";
+import { ForbiddenError, NotFoundError, UnprocessableError } from "../utils/errors";
 import * as workflow from "./workflow.service";
 import type { Actor, ContentRow, MediaRow, Tx } from "./workflow.service";
 
@@ -64,9 +65,26 @@ const adWorkflow: workflow.WorkflowConfig = {
   },
 };
 
-/** Load an ad by id, or 404. Campaign rows are not addressable as ads. */
-export async function getAdById(id: number): Promise<Ad> {
-  return toAd(await workflow.loadContent(id, adWorkflow));
+/**
+ * Load an ad by id, or 404. Campaign rows are not addressable as ads.
+ * `actor` gates the read: creator sees only their own, reviewers only their
+ * agency's, admin sees all (see `workflow.assertCanRead`). Also carries the
+ * ad's last approval-history decision, redacted per `workflow.redactForRole`
+ * — a reviewer's own comment reaches the creator, never another reviewer.
+ */
+export async function getAdById(
+  id: number,
+  actor: Actor
+): Promise<Ad & { lastAction: ApprovalAction | null; lastComment: string | null }> {
+  const row = await workflow.loadContent(id, adWorkflow);
+  await workflow.assertCanRead(db, row, actor, adWorkflow);
+  const { role } = await workflow.loadActor(db, actor);
+  const decision = workflow.redactForRole(await getLastDecision(id), role);
+  return {
+    ...toAd(row),
+    lastAction: decision?.action ?? null,
+    lastComment: decision?.comment ?? null,
+  };
 }
 
 export async function listMediaForAd(adId: number): Promise<MediaRow[]> {
@@ -80,36 +98,54 @@ export async function listMediaForAd(adId: number): Promise<MediaRow[]> {
  *
  * Only allowed while the campaign is DRAFT: once a campaign is submitted its
  * package is frozen, so reviewers always decide on exactly what they saw.
+ *
+ * Ownership is checked the same way every other authoring action does (see
+ * `workflow.assertIsOwner`): only the campaign's own creator, or admin, may
+ * add ads to it — without this any creator could inject ads into another
+ * creator's draft campaign.
  */
 export async function createAd(input: {
   campaignId: number;
   title: string;
   body?: string;
-  createdBy: number;
+  actor: Actor;
 }): Promise<Ad> {
-  const [campaign] = await db
-    .select(workflow.contentColumns)
-    .from(content)
-    .where(eq(content.id, input.campaignId));
+  return db.transaction(async (tx) => {
+    const [campaign] = await tx
+      .select(workflow.contentColumns)
+      .from(content)
+      .where(eq(content.id, input.campaignId));
 
-  if (campaign?.type !== "campaign") throw new NotFoundError("Campaign not found");
+    if (campaign?.type !== "campaign") throw new NotFoundError("Campaign not found");
 
-  if (!isEditable(campaign.status)) {
-    throw new UnprocessableError(
-      `Ads can only be added while the campaign is DRAFT (campaign is ${campaign.status})`
-    );
-  }
+    if (!isEditable(campaign.status)) {
+      throw new UnprocessableError(
+        `Ads can only be added while the campaign is DRAFT (campaign is ${campaign.status})`
+      );
+    }
 
-  const [result] = await db.insert(content).values({
-    type: "ad",
-    parentId: input.campaignId,
-    title: input.title,
-    body: input.body ?? null,
-    createdBy: input.createdBy,
-    agencyId: campaign.agencyId,
+    if (campaign.createdBy !== input.actor.id) {
+      const { role } = await workflow.loadActor(tx, input.actor);
+      if (role !== "admin") {
+        throw new ForbiddenError("Only the creator of this campaign may add ads to it");
+      }
+    }
+
+    const [result] = await tx.insert(content).values({
+      type: "ad",
+      parentId: input.campaignId,
+      title: input.title,
+      body: input.body ?? null,
+      createdBy: input.actor.id,
+      agencyId: campaign.agencyId,
+    });
+
+    const [row] = await tx
+      .select(workflow.contentColumns)
+      .from(content)
+      .where(eq(content.id, result.insertId));
+    return toAd(row!);
   });
-
-  return getAdById(result.insertId);
 }
 
 export async function updateAd(input: {
@@ -135,12 +171,14 @@ export async function updateAd(input: {
 export async function submitAd(input: {
   adId: number;
   expectedVersion?: number;
+  comment?: string;
   actor: Actor;
 }): Promise<Ad> {
   return toAd(
     await workflow.submitContent({
       id: input.adId,
       expectedVersion: input.expectedVersion,
+      comment: input.comment,
       actor: input.actor,
       config: adWorkflow,
     })
@@ -225,8 +263,8 @@ export async function removeMedia(mediaId: number, actor: Actor): Promise<void> 
   });
 }
 
-export async function listHistory(adId: number) {
-  await getAdById(adId); // 404 for an unknown/non-ad id before returning []
+export async function listHistory(adId: number, actor: Actor) {
+  await getAdById(adId, actor); // 404/403 for an unreadable id before returning []
   return db
     .select()
     .from(approvalHistory)
@@ -234,8 +272,8 @@ export async function listHistory(adId: number) {
     .orderBy(desc(approvalHistory.createdAt), desc(approvalHistory.id));
 }
 
-export async function listVersions(adId: number) {
-  await getAdById(adId);
+export async function listVersions(adId: number, actor: Actor) {
+  await getAdById(adId, actor);
   return db
     .select({
       id: contentVersions.id,
@@ -250,8 +288,8 @@ export async function listVersions(adId: number) {
 }
 
 /** One version's frozen title/body plus the media set as it was at submit*/
-export async function getVersion(adId: number, versionNo: number) {
-  await getAdById(adId);
+export async function getVersion(adId: number, versionNo: number, actor: Actor) {
+  await getAdById(adId, actor);
 
   const [version] = await db
     .select()
@@ -268,6 +306,106 @@ export async function getVersion(adId: number, versionNo: number) {
     .orderBy(asc(contentVersionMedia.position), asc(contentVersionMedia.id));
 
   return { ...version, media: frozenMedia };
+}
+
+export interface LastDecision {
+  action: ApprovalAction;
+  /** Set on reject (required there); may be present or absent on approve. */
+  comment: string | null;
+}
+
+/** The most recent approval-history action + comment for one ad, or null if it has none yet. */
+export async function getLastDecision(adId: number): Promise<LastDecision | null> {
+  const [row] = await db
+    .select({ action: approvalHistory.action, comment: approvalHistory.comment })
+    .from(approvalHistory)
+    .where(eq(approvalHistory.contentId, adId))
+    .orderBy(desc(approvalHistory.id))
+    .limit(1);
+  return row ?? null;
+}
+
+export interface AdQueueItem extends Ad {
+  campaignTitle: string;
+  agencyName: string | null;
+  /** Latest approval-history action, so the client can tell a fresh draft
+   *  apart from one bounced back by reject without an extra request. */
+  lastAction: ApprovalAction | null;
+  lastComment: string | null;
+}
+
+/**
+ * The marketing reviewer's queue: every ad in their agency (optionally
+ * filtered by status), with just enough campaign + audit context to render
+ * Pending / Approved / Rejected tabs from a single request. Replaces what
+ * used to be a full campaigns fetch on the client, one campaign-detail call
+ * per agency campaign, and one history call per draft ad.
+ */
+export async function listReviewQueue(input: {
+  actor: Actor;
+  status?: ContentStatus;
+}): Promise<AdQueueItem[]> {
+  const { role, agencyId } = await workflow.loadActor(db, input.actor);
+  if (role !== "marketing_reviewer" && role !== "admin") {
+    throw new ForbiddenError("Only marketing reviewers may list the review queue");
+  }
+  // A reviewer with no agency assigned yet has nothing to see, not an error.
+  if (role === "marketing_reviewer" && agencyId === null) return [];
+
+  const conditions = [eq(content.type, "ad")];
+  if (input.status) conditions.push(eq(content.status, input.status));
+  if (role === "marketing_reviewer") conditions.push(eq(content.agencyId, agencyId!));
+
+  const ads = await db
+    .select(workflow.contentColumns)
+    .from(content)
+    .where(and(...conditions))
+    .orderBy(asc(content.id));
+
+  if (ads.length === 0) return [];
+
+  // Batch the campaign + latest-history lookups instead of one query per ad.
+  const campaignIds = [
+    ...new Set(ads.map((a) => a.parentId).filter((id): id is number => id !== null)),
+  ];
+  const campaigns = campaignIds.length
+    ? await db
+        .select({ id: content.id, title: content.title, agencyName: agencies.name })
+        .from(content)
+        .leftJoin(agencies, eq(content.agencyId, agencies.id))
+        .where(inArray(content.id, campaignIds))
+    : [];
+  const campaignById = new Map(campaigns.map((c) => [c.id, c]));
+
+  const history = await db
+    .select({
+      contentId: approvalHistory.contentId,
+      action: approvalHistory.action,
+      comment: approvalHistory.comment,
+    })
+    .from(approvalHistory)
+    .where(inArray(approvalHistory.contentId, ads.map((a) => a.id)))
+    .orderBy(desc(approvalHistory.id));
+
+  const lastByAd = new Map<number, { action: ApprovalAction; comment: string | null }>();
+  for (const h of history) {
+    if (!lastByAd.has(h.contentId)) {
+      lastByAd.set(h.contentId, { action: h.action, comment: h.comment });
+    }
+  }
+
+  return ads.map((row) => {
+    const ad = toAd(row);
+    const campaign = campaignById.get(ad.parentId);
+    const last = lastByAd.get(ad.id);
+    return {
+      ...ad,
+      campaignTitle: campaign?.title ?? `Campaign #${ad.parentId}`,
+      agencyName: campaign?.agencyName ?? null,
+      lastAction: last?.action ?? null,
+      lastComment: last?.comment ?? null,
+    };
+  });
 }
 
 function assertMediaMutable(status: ContentStatus): void {

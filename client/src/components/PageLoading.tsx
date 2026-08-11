@@ -1,10 +1,11 @@
 /**
- * Shown while the `/auth/me` session probe is in flight. Kept as its own
- * component because the auth pages and the route guard all need the same
- * placeholder, and they must agree — any mismatch shows up as a visible jump
- * between "checking" and the resolved page.
+ * Generic page-level loading placeholder. Callers fetching real data should
+ * pass a `label` that describes what's loading — "Checking your session…" is
+ * only correct for the auth probe itself (`RequireAuth`, and the pre-redirect
+ * check on the login/signup pages); leaving the default in place elsewhere
+ * misleadingly implies every data fetch is an auth check.
  */
-export function PageLoading({ label = "Checking your session…" }: { label?: string }) {
+export function PageLoading({ label = "Loading…" }: { label?: string }) {
   return (
     <div
       className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-ink-soft"

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MEDIA_TYPES } from "../db/constants";
+import { CONTENT_STATUSES, MEDIA_TYPES } from "../db/constants";
 
 export const createAdSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -19,6 +19,9 @@ export const updateAdSchema = z
 
 export const submitAdSchema = z.object({
   expectedVersion: z.number().int().positive().optional(),
+  // Required when resubmitting after a reject — enforced in workflow.service
+  // (it knows whether the last action was a reject; the schema can't).
+  comment: z.string().trim().max(65_535).optional(),
 });
 
 export const approveAdSchema = z.object({
@@ -37,9 +40,14 @@ export const attachMediaSchema = z.object({
   position: z.number().int().min(0).optional(),
 });
 
+export const listReviewQueueSchema = z.object({
+  status: z.enum(CONTENT_STATUSES).optional(),
+});
+
 export type CreateAdInput = z.infer<typeof createAdSchema>;
 export type UpdateAdInput = z.infer<typeof updateAdSchema>;
 export type SubmitAdInput = z.infer<typeof submitAdSchema>;
 export type ApproveAdInput = z.infer<typeof approveAdSchema>;
 export type RejectAdInput = z.infer<typeof rejectAdSchema>;
 export type AttachMediaInput = z.infer<typeof attachMediaSchema>;
+export type ListReviewQueueInput = z.infer<typeof listReviewQueueSchema>;

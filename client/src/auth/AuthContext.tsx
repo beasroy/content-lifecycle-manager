@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import * as authApi from "../api/auth";
 import { ApiError } from "../api/client";
 import type { PublicUser } from "../types";
@@ -35,6 +36,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<PublicUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const qc = useQueryClient();
 
   // Nothing about the session is readable from JS, so ask the server once on
   // mount. A 401 simply means "no cookie / expired" — that's a logged-out
@@ -59,21 +61,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    // The response carries a token for non-browser clients; the browser ignores
-    // it and relies on the Set-Cookie that came with the same response.
-    const { user: next } = await authApi.login(email, password);
-    setUser(next);
-    return next;
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string) => {
+      // The response carries a token for non-browser clients; the browser ignores
+      // it and relies on the Set-Cookie that came with the same response.
+      const { user: next } = await authApi.login(email, password);
+      // Every cached query (campaigns, ads, the review queue…) was scoped to
+      // whoever was logged in when it was fetched — react-query has no idea
+      // the identity behind the cookie just changed. Without this, switching
+      // accounts in the same tab (the demo role-picker does exactly this) can
+      // render one user's cached, agency-scoped data under a different one
+      // until each query happens to revalidate on its own.
+      qc.clear();
+      setUser(next);
+      return next;
+    },
+    [qc]
+  );
 
   const signup = useCallback(
     async (input: { name: string; email: string; password: string }) => {
       const { user: next } = await authApi.signup(input);
+      qc.clear();
       setUser(next);
       return next;
     },
-    []
+    [qc]
   );
 
   const logout = useCallback(async () => {
@@ -84,9 +97,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // trap the user in a logged-in-looking UI — drop local state regardless.
       if (!(err instanceof ApiError)) throw err;
     } finally {
+      qc.clear();
       setUser(null);
     }
-  }, []);
+  }, [qc]);
 
   const value = useMemo(
     () => ({

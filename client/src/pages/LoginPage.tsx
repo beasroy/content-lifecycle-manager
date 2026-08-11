@@ -1,15 +1,15 @@
 import { useEffect, useState, type SubmitEvent } from "react";
-import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
 import { PageLoading } from "../components/PageLoading";
 import { PasswordInput } from "../components/PasswordInput";
+import { homeForRole, type Role } from "../types";
 import { roleStoryFromSlug } from "../lib/roleStories";
 
 export function LoginPage() {
   const { login, user, isLoading } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const story = roleStoryFromSlug(params.get("as"));
@@ -30,17 +30,22 @@ export function LoginPage() {
   }, [story.slug]);
 
   const from = (location.state as { from?: string } | null)?.from;
-  const landingFor = (role: string) => from ?? (role === "admin" ? "/admin" : "/");
+  const landingFor = (role: Role) => from ?? homeForRole(role);
 
-  if (isLoading) return <PageLoading />;
+  if (isLoading) return <PageLoading label="Checking your session…" />;
   if (user) return <Navigate to={landingFor(user.role)} replace />;
 
   async function attempt(withEmail: string, withPassword: string, kind: "form" | "demo") {
     setError(null);
     setPending(kind);
     try {
-      const next = await login(withEmail.trim(), withPassword);
-      navigate(landingFor(next.role), { replace: true });
+      // Don't navigate here — the `if (user) return <Navigate .../>` above
+      // does it, and only once `user` is actually committed to context. Doing
+      // it here too, straight off the resolved promise, raced that commit:
+      // if this fires a tick before setUser's update lands, whatever route
+      // it targets can render its RequireAuth guard against the *previous*
+      // identity, fail the role check, and bounce to "/" instead.
+      await login(withEmail.trim(), withPassword);
     } catch (err) {
       setError(
         err instanceof ApiError

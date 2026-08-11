@@ -19,8 +19,13 @@ export const updateCampaignSchema = z
     message: "at least one of name or description must be provided",
   });
 
+// Every submit — first time or a resubmit — must say what was built or
+// changed. It's the one note that's allowed to reach whichever reviewer
+// looks at this next (see workflow.redactForRole); a reviewer's own
+// approve/reject comment never does.
 export const submitCampaignSchema = z.object({
   expectedVersion: z.number().int().positive().optional(),
+  comment: z.string().trim().min(1).max(65_535),
 });
 
 export const approveCampaignSchema = z.object({

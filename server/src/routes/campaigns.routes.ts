@@ -19,7 +19,9 @@ const router = Router();
 
 router.use(authenticate);
 
-// Reads: any authenticated role. Both include the ad-progress aggregate (§3.2).
+// Reads: any authenticated role may call these, but the service scopes what
+// comes back — creator's own campaigns, reviewer's own agency, admin all
+// (see `workflow.assertCanRead`). Both include the ad-progress aggregate (§3.2).
 router.get("/", asyncHandler(listCampaignsHandler));
 router.get("/:id", asyncHandler(getCampaignHandler));
 router.get("/:id/history", asyncHandler(listCampaignHistoryHandler));

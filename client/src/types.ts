@@ -58,6 +58,18 @@ export type AuthResponse = {
   user: PublicUser;
 };
 
+export const CONTENT_STATUSES = [
+  "DRAFT",
+  "PENDING_MARKETING_REVIEW",
+  "PENDING_BRAND_REVIEW",
+  "PENDING_COMPLIANCE_REVIEW",
+  "APPROVED",
+] as const;
+export type ContentStatus = (typeof CONTENT_STATUSES)[number];
+
+export const MEDIA_TYPES = ["image", "video"] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
+
 export function roleLabel(role: Role): string {
   switch (role) {
     case "admin":
@@ -72,3 +84,36 @@ export function roleLabel(role: Role): string {
       return "Compliance";
   }
 }
+
+export function homeForRole(role: Role): string {
+  switch (role) {
+    case "admin":
+      return "/admin";
+    case "creator":
+      return "/campaigns";
+    case "marketing_reviewer":
+      return "/review/marketing";
+    case "brand_reviewer":
+      return "/review/brand";
+    case "compliance_reviewer":
+      return "/review/compliance";
+    default:
+      return "/";
+  }
+}
+
+export function statusLabel(status: ContentStatus): string {
+  switch (status) {
+    case "DRAFT":
+      return "Draft";
+    case "PENDING_MARKETING_REVIEW":
+      return "Marketing review";
+    case "PENDING_BRAND_REVIEW":
+      return "Brand review";
+    case "PENDING_COMPLIANCE_REVIEW":
+      return "Compliance review";
+    case "APPROVED":
+      return "Approved";
+  }
+}
+

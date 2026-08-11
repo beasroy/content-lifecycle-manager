@@ -3,6 +3,7 @@ import * as adsService from "../services/ads.service";
 import {
   approveAdSchema,
   attachMediaSchema,
+  listReviewQueueSchema,
   rejectAdSchema,
   submitAdSchema,
   updateAdSchema,
@@ -21,11 +22,25 @@ function actorFrom(req: Request): adsService.Actor {
 
 export async function getAdHandler(req: Request, res: Response) {
   const adId = parseId(req.params.id);
-  const [ad, media] = await Promise.all([
-    adsService.getAdById(adId),
-    adsService.listMediaForAd(adId),
-  ]);
+  // getAdById enforces the read scope (own / same agency / admin) and already
+  // carries lastAction/lastComment, redacted per viewer role — resolve it
+  // first so an unauthorized caller never triggers the media read either.
+  const ad = await adsService.getAdById(adId, actorFrom(req));
+  const media = await adsService.listMediaForAd(adId);
   return res.status(200).json({ ...ad, media });
+}
+
+export async function listReviewQueueHandler(req: Request, res: Response) {
+  const parsed = listReviewQueueSchema.safeParse(req.query ?? {});
+  if (!parsed.success) {
+    throw new BadRequestError("status, if provided, must be a valid content status");
+  }
+
+  const items = await adsService.listReviewQueue({
+    actor: actorFrom(req),
+    status: parsed.data.status,
+  });
+  return res.status(200).json(items);
 }
 
 export async function updateAdHandler(req: Request, res: Response) {
@@ -50,12 +65,15 @@ export async function updateAdHandler(req: Request, res: Response) {
 export async function submitAdHandler(req: Request, res: Response) {
   const parsed = submitAdSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
-    throw new BadRequestError("expectedVersion must be a positive integer if provided");
+    throw new BadRequestError(
+      "expectedVersion must be a positive integer if provided; comment must be a string if provided"
+    );
   }
 
   const ad = await adsService.submitAd({
     adId: parseId(req.params.id),
     expectedVersion: parsed.data.expectedVersion,
+    comment: parsed.data.comment,
     actor: actorFrom(req),
   });
 
@@ -136,19 +154,20 @@ export async function removeMediaHandler(req: Request, res: Response) {
 }
 
 export async function listHistoryHandler(req: Request, res: Response) {
-  const history = await adsService.listHistory(parseId(req.params.id));
+  const history = await adsService.listHistory(parseId(req.params.id), actorFrom(req));
   return res.status(200).json(history);
 }
 
 export async function listVersionsHandler(req: Request, res: Response) {
-  const versions = await adsService.listVersions(parseId(req.params.id));
+  const versions = await adsService.listVersions(parseId(req.params.id), actorFrom(req));
   return res.status(200).json(versions);
 }
 
 export async function getVersionHandler(req: Request, res: Response) {
   const version = await adsService.getVersion(
     parseId(req.params.id),
-    parseId(req.params.versionNo, "version number")
+    parseId(req.params.versionNo, "version number"),
+    actorFrom(req)
   );
   return res.status(200).json(version);
 }
